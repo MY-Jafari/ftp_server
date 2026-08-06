@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+#
+# ftp-server — Cross-platform launcher for the FTP Server Auto Installer
+#
+# Detects the operating system and forwards ALL arguments to the matching
+# installer script:
+#
+#   Linux   -> ftp-server-linux.sh     (vsftpd)
+#   Windows -> ftp-server-windows.ps1  (IIS FTP, via powershell.exe)
+#
+# The same CLI options work on both platforms — Linux-style flags are
+# translated to their PowerShell equivalents automatically when running on
+# Windows (see the mapping table in README.md). Windows-style flags
+# (-User, -DryRun, ...) are passed through unchanged.
+#
+# Usage:
+#   ./ftp-server --help
+#   sudo ./ftp-server --user alice --password 'S3cr3t!' --ftps
+#   ./ftp-server -DryRun -User alice
+#
+# Notes:
+#   - On Windows this launcher requires Git Bash / MSYS / Cygwin / WSL.
+#   - On Windows, the PowerShell script needs Administrator rights; launch
+#     the launcher from an elevated terminal.
+#
+
+set -o pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LINUX_SCRIPT="$SCRIPT_DIR/ftp-server-linux.sh"
+WINDOWS_SCRIPT="$SCRIPT_DIR/ftp-server-windows.ps1"
+
+# Detect the platform: linux | windows | macos | unknown
+detect_platform() {
+    case "$(uname -s 2>/dev/null)" in
+        Linux*)                 echo "linux" ;;
+        MINGW*|MSYS*|CYGWIN*)   echo "windows" ;;
+        Darwin*)                echo "macos" ;;
+        *)                      echo "unknown" ;;
+    esac
+}
+
+main() {
+    local platform
+    platform="$(detect_platform)"
+
+    # GUI mode: any --gui / -gui flag launches the graphical launcher
+    for arg in "$@"; do
+        if [[ "$arg" == "--gui" || "$arg" == "-gui" ]]; then
+            case "$platform" in
+                linux)
+                    exec python3 "$SCRIPT_DIR/ftp-server-gui.py"
+                    ;;
+                windows)
+                    if command -v py >/dev/null 2>&1; then
+                        exec py "$SCRIPT_DIR/ftp-server-gui.py"
+                    else
+                        exec python "$SCRIPT_DIR/ftp-server-gui.py"
+                    fi
+                    ;;
+                *)       echo "ERROR: GUI requires Linux or Windows." >&2; exit 1 ;;
+            esac
+        fi
+    done
+
+    case "$platform" in
+        linux)
+            if [[ ! -f "$LINUX_SCRIPT" ]]; then
+                echo "ERROR: $LINUX_SCRIPT not found." >&2
+                exit 1
+            fi
+            exec bash "$LINUX_SCRIPT" "$@"
+            ;;
+
+        windows)
+            if [[ ! -f "$WINDOWS_SCRIPT" ]]; then
+                echo "ERROR: $WINDOWS_SCRIPT not found." >&2
+                exit 1
+            fi
+
+            # Translate Linux-style flags to Windows-style for the .ps1.
+            # Linux-only options (--virtual-users, --ipv6) are skipped with a note.
+            local -a win_args=()
+            local arg
+            for arg in "$@"; do
+                case "$arg" in
+                    --user)           win_args+=("-User") ;;
+                    --password)       win_args+=("-Password") ;;
+                    --ftps)           win_args+=("-EnableFTPS") ;;
+                    --sftp)           win_args+=("-Sftp") ;;
+                    --dry-run)        win_args+=("-DryRun") ;;
+                    --uninstall)      win_args+=("-Uninstall") ;;
+                    -y|--yes)         win_args+=("-Yes") ;;
+                    --config)         win_args+=("-ConfigFile") ;;
+                    --control-port)   win_args+=("-ControlPort") ;;
+                    --pasv-min)       win_args+=("-PasvMinPort") ;;
+                    --pasv-max)       win_args+=("-PasvMaxPort") ;;
+                    -h|--help)        win_args+=("-Help") ;;
+                    -u)               win_args+=("-User") ;;
+                    -p)               win_args+=("-Password") ;;
+                    --user=*)         win_args+=("-User=${arg#--user=}") ;;
+                    --password=*)     win_args+=("-Password=${arg#--password=}") ;;
+                    --config=*)       win_args+=("-ConfigFile=${arg#--config=}") ;;
+                    --control-port=*) win_args+=("-ControlPort=${arg#--control-port=}") ;;
+                    --pasv-min=*)     win_args+=("-PasvMinPort=${arg#--pasv-min=}") ;;
+                    --pasv-max=*)     win_args+=("-PasvMaxPort=${arg#--pasv-max=}") ;;
+                    --virtual-users|--ipv6)
+                        echo "  [launcher] Note: '$arg' is Linux-only and was ignored on Windows." >&2
+                        ;;
+                    -*)
+                        echo "  [launcher] Note: '$arg' is not recognized; passing it through." >&2
+                        win_args+=("$arg") ;;
+                    *)                win_args+=("$arg") ;;
+                esac
+            done
+
+            exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WINDOWS_SCRIPT" "${win_args[@]}"
+            ;;
+
+        *)
+            echo "ERROR: Unsupported platform '$platform'." >&2
+            echo "  On Linux, run:   $LINUX_SCRIPT" >&2
+            echo "  On Windows, run: $WINDOWS_SCRIPT (or call this launcher from Git Bash / WSL)" >&2
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

@@ -1,0 +1,14 @@
+[run]
+# ftp-server-gui.py is loaded via importlib (dash in the filename, so it can
+# never be imported as a real module); measuring by source root captures it.
+source = .
+branch = True
+
+[report]
+omit = tests/*
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+
+[html]
+directory = coverage_html

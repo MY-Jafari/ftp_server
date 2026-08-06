@@ -38,7 +38,29 @@ pip-delete-this-directory.txt
 
 # Unit test / coverage reports
 htmlcov/
+coverage_html/
 .tox/
+
+# Freebuff desktop app data (never distribute)
+.freebuff/
+
+# OS / editor / tooling junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Local GUI render preview artifacts (offscreen smoke renders)
+gui-preview.png
+gui-preview-filled.png
+gui-preview.html
+
+# Build output
+dist/
 .nox/
 .coverage
 .coverage.*
