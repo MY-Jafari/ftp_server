@@ -25,8 +25,21 @@ jobs:
       - name: Install Python test dependencies
         run: python -m pip install --upgrade pip pytest pytest-cov PyQt5
 
-      # The GUI tests run on PyQt5 with the offscreen platform plugin, which
-      # renders widgets without a display — no xvfb needed.
+      # PyQt5 wheels on Linux need Qt system libraries at import time
+      # (libGL, libEGL, libxkbcommon, libglib, libdbus, ...). Without them
+      # `import PyQt5` fails, all GUI tests skip and coverage drops below
+      # the 80% gate. The offscreen platform plugin then renders widgets
+      # without a display — no xvfb needed.
+      - name: Install Qt system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libglib2.0-0 libgl1 libegl1 libxkbcommon-x11-0 libxkbcommon0 \
+            libdbus-1-3 libfontconfig1 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libxcb-xkb1
+
       - name: Run tests with coverage (Linux, offscreen Qt)
         if: runner.os == 'Linux'
         env:
@@ -36,9 +49,12 @@ jobs:
             --cov-report=xml --cov-fail-under=80 tests/
 
       # PowerShell (the Windows default shell) does not support \ line
-      # continuation, so keep this as a single line.
+      # continuation, so keep this as a single line. The offscreen platform
+      # plugin keeps Qt working on runners without an interactive desktop.
       - name: Run tests with coverage (Windows)
         if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: python -m pytest --cov --cov-report=term-missing --cov-report=xml --cov-fail-under=80 tests/
 
       - name: Upload coverage report to Codecov

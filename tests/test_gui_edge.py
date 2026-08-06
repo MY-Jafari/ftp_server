@@ -280,8 +280,15 @@ class TestUiSignalConnection:
 
     def test_class_signal_is_queued_connection(self, gui):
         """The bridge must be a queued signal (thread-safe) — static check
-        that _ui_signal is a pyqtSignal instance on the class."""
-        from PyQt5 import QtCore
+        that _ui_signal is a pyqtSignal instance on the class.
+
+        Uses only the ``gui`` fixture (unlike the ``app``-based tests, which
+        skip automatically), so the PyQt5 import is guarded explicitly:
+        on CI runners where the pip wheel is installed but the Qt C++
+        libraries are missing (e.g. a bare ubuntu-latest image without
+        libGL/libEGL), this must skip rather than fail.
+        """
+        QtCore = pytest.importorskip("PyQt5.QtCore")
         sig = gui.FTPInstallerGUI._ui_signal
         assert isinstance(sig, QtCore.pyqtSignal)
 
