@@ -43,6 +43,22 @@ def root():
     return ROOT
 
 
+@pytest.fixture(autouse=True)
+def _linux_root_context(monkeypatch):
+    """Pin a deterministic 'root' Linux elevation context for every test.
+
+    ``build_command()`` consults ``os.geteuid()``/pkexec at build time to
+    decide whether to wrap the command in ``pkexec``. On non-root CI runners
+    (GitHub's ubuntu-latest runs as a normal user and has no pkexec) that
+    makes it return ``(None, error)``, so any test exercising command
+    building or ``on_run()`` fails unless it pins the context. Setting euid
+    to 0 keeps those tests deterministic on every platform; the elevation
+    branches themselves are still exercised by tests that override these
+    values explicitly (``test_command_builder.py``, ``test_gui_edge.py``).
+    """
+    monkeypatch.setattr(os, "geteuid", lambda: 0, raising=False)
+
+
 @pytest.fixture(scope="session")
 def bash_exe():
     r"""Path to a *working* bash (skips when only the WSL shim exists).
