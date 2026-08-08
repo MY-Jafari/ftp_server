@@ -201,36 +201,48 @@ class TestRunCallSitesRuntime:
     only use --help/--dry-run). run() executes "$@" directly, so a call that
     still passes a single quoted multi-word string would fail with
     'command not found' (exit 127) and abort the install at the first step.
-    These tests run each extracted statement against stub binaries in PATH to
-    prove the whole non-dry-run command path stays executable.
+    These tests run each extracted statement against bash-function shims (one
+    per command the statements invoke) to prove the whole non-dry-run command
+    path stays executable, independent of PATH resolution quirks.
     """
 
     # Common coreutils that legitimate run() calls might pipe to; they are
-    # stubbed too so the harness never false-fails on a future valid call.
+    # shimmed too so the harness never false-fails on a future valid call.
     EXTRA_STUBS = ("cat", "grep", "sed", "tee", "mv", "rm", "touch", "install")
+
+    # Bash reserved words can never be function names (defensive: a future
+    # run() statement must not start with one of these).
+    _KEYWORDS = frozenset(
+        "if then else elif fi for while until do done case esac "
+        "function select in time coproc".split()
+    )
 
     def test_every_run_statement_executes_with_stub_binaries(self, bash_exe, tmp_path):
         sites = _run_call_sites()
         assert sites, "no run() statements found in the script"
 
-        stub_dir = tmp_path / "stubs"
-        stub_dir.mkdir()
-        stub_src = "#!/bin/sh\nexit 0\n"
-        commands = {rest.split()[0] for _, rest in sites} | set(self.EXTRA_STUBS)
-        for cmd in sorted(commands):
-            stub = stub_dir / cmd
-            stub.write_text(stub_src, encoding="utf-8")
-            stub.chmod(0o755)
+        # Shim every command the statements invoke as bash *functions* rather
+        # than stub files on PATH. Git's bin/bash.exe (which the GitHub Windows
+        # runner resolves via shutil.which) prepends its own system dirs
+        # (/usr/bin, /mingw64/bin, ...) ahead of any PATH we pass, so a stub
+        # directory is shadowed by the real binaries (e.g. /usr/bin/cp) and the
+        # harness runs the real tool instead of the stub. Functions take
+        # precedence over PATH lookups on every platform and bash flavour, so
+        # the call sites resolve to the shims deterministically.
+        commands = {
+            rest.split()[0] for _, rest in sites
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", rest.split()[0])
+        } | set(self.EXTRA_STUBS) - self._KEYWORDS
+        shims = "\n".join("%s() { return 0; }" % cmd for cmd in sorted(commands))
 
         for lineno, stmt in sites:
             script = (
                 "DRY_RUN=false\n"
                 "run() { \"$@\"; }\n"
-                "%s\n" % stmt
+                "%s\n%s\n" % (shims, stmt)
             )
-            env = dict(os.environ, PATH=str(stub_dir))
             result = subprocess.run([bash_exe, "-c", script], capture_output=True,
-                                    text=True, timeout=60, env=env, cwd=str(tmp_path))
+                                    text=True, timeout=60, cwd=str(tmp_path))
             assert result.returncode == 0, \
                 "line %d: run() call failed (would abort the install): %s\n%s%s" % (
                     lineno, stmt, result.stdout, result.stderr)
